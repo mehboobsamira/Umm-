@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>For Samira — Ultimate Surprise</title>
+<style>
+  :root{
+    --pink: #ff6fa3;
+    --blue: #3b82f6;
+    --bg1: #ff9ac1;
+    --bg2: #7ac7ff;
+    --glass: rgba(255,255,255,0.06);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;font-family: "Segoe UI", Roboto, "Helvetica Neue", Arial, system-ui; -webkit-font-smoothing:antialiased;}
+  body{
+    display:flex;align-items:center;justify-content:center;
+    background: linear-gradient(135deg,var(--bg2),var(--bg1));
+    overflow:hidden;color:#111;
+  }
+  #stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;z-index:1;pointer-events:none;}
+  .center-box{pointer-events:auto;z-index:50;}
+  .start{background:rgba(255,255,255,0.06);padding:28px;border-radius:16px;text-align:center;backdrop-filter:blur(6px);box-shadow:0 10px 30px rgba(0,0,0,0.2);}
+  button.main-btn{font-size:20px;padding:12px 22px;border-radius:10px;border:none;background:linear-gradient(90deg,var(--blue),#22c1c3);color:white;cursor:pointer}
+  canvas.full{position:fixed;inset:0;width:100%;height:100%;z-index:10;pointer-events:none;}
+  .overlay-text{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:40;pointer-events:none;text-align:center;}
+  .name-tag{font-size:48px;font-weight:800;color:var(--pink);text-shadow:0 6px 18px rgba(0,0,0,0.25);}
+  .footer{position:fixed;left:12px;bottom:12px;color:#062; font-size:14px;z-index:80;opacity:0.9}
+  .open-gift{position:fixed;left:50%;top:65%;transform:translate(-50%,-50%);z-index:60;cursor:pointer;pointer-events:auto;display:none}
+  .gift{font-size:120px;filter:drop-shadow(0 10px 20px rgba(0,0,0,0.25));}
+  .text-popup{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:80;background:white;padding:14px 18px;border-radius:12px;display:none;font-weight:700;color:#111}
+  .input-box{position:fixed;left:50%;top:76%;transform:translate(-50%,-50%);z-index:80;display:none;pointer-events:auto}
+  .input-box input{padding:10px 12px;border-radius:8px;border:2px solid rgba(0,0,0,0.08);font-size:18px;width:240px}
+  .input-box button{padding:10px 12px;border-radius:8px;border:none;background:var(--pink);color:white;margin-left:8px;cursor:pointer}
+  .angry{font-size:56px;display:none;position:fixed;left:50%;top:82%;transform:translate(-50%,-50%);z-index:90}
+  .muah{font-size:64px;display:none;position:fixed;left:50%;top:82%;transform:translate(-50%,-50%);z-index:90}
+  .hint{position:fixed;right:12px;top:12px;color:white;z-index:90;opacity:0.9}
+</style>
+</head>
+<body>
+  <div id="stage"></div>
+  <canvas id="c" class="full"></canvas>
+
+  <div class="center-box">
+    <div class="start" id="startPanel">
+      <h2 style="margin:0 0 8px 0;color:white">For Samira — Open Your Heart</h2>
+      <p style="color:white;opacity:0.95;margin:0 0 12px 0">Tap to begin the surprise</p>
+      <button class="main-btn" id="startBtn">Open</button>
+    </div>
+  </div>
+
+  <div class="overlay-text" id="overlayText"></div>
+  <div class="open-gift" id="giftBtn" title="Open gift"><div class="gift">🎁</div></div>
+  <div class="text-popup" id="popupText"></div>
+  <div class="input-box" id="inputBox"><input id="typed" placeholder="type here..." autocomplete="off"/><button id="submitBtn">Send</button></div>
+  <div class="angry" id="angryEmoji">😡</div>
+  <div class="muah" id="muahEmoji">😚</div>
+  <div class="hint" id="hint" style="display:none">Tap anywhere to restart after sequence</div>
+  <div class="footer">made by mehboob for Samira jaan</div>
+
+<script>
+// Helper utilities for timing and particles
+const c = document.getElementById('c');
+const ctx = c.getContext('2d');
+function resize(){ c.width = innerWidth; c.height = innerHeight; }
+resize(); window.addEventListener('resize', resize);
+
+function wait(ms){ return new Promise(r=>setTimeout(r, ms)); }
+
+// Drawing helpers: simple particles
+let activeParticles = [];
+function updateParticles(delta){
+  // draw particles
+  for(let i=activeParticles.length-1;i>=0;i--){
+    const p = activeParticles[i];
+    p.life -= delta;
+    p.x += p.vx * (delta/16);
+    p.y += p.vy * (delta/16);
+    p.vy += 0.06 * (delta/16);
+    ctx.fillStyle = p.color || '#fff';
+    ctx.fillRect(p.x, p.y, 4, 4);
+    if(p.life <= 0) activeParticles.splice(i,1);
+  }
+}
+
+// Falling emoji system
+function spawnFalling(emoji, amount=40, speedRange=[0.6,1.6], sizeRange=[24,64]){
+  const arr = [];
+  for(let i=0;i<amount;i++){
+    arr.push({
+      x: Math.random()*c.width,
+      y: -Math.random()*c.height - 20,
+      vy: speedRange[0] + Math.random()*(speedRange[1]-speedRange[0]),
+      vx: -0.3 + Math.random()*0.6,
+      sz: sizeRange[0] + Math.random()*(sizeRange[1]-sizeRange[0]),
+      rot: Math.random()*6,
+      vrot: -0.01 + Math.random()*0.02,
+      ch: emoji
+    });
+  }
+  return arr;
+}
+let fallers = [];
+
+// main animation loop
+let last = performance.now();
+function tick(now){
+  const delta = now - last;
+  last = now;
+  ctx.clearRect(0,0,c.width,c.height);
+  // draw fallers
+  for(let i=0;i<fallers.length;i++){
+    const it = fallers[i];
+    it.x += it.vx * (delta/16);
+    it.y += it.vy * (delta/16);
+    it.rot += it.vrot * (delta/16);
+    ctx.save();
+    ctx.translate(it.x, it.y);
+    ctx.rotate(it.rot);
+    ctx.font = Math.max(12, Math.floor(it.sz)) + "px serif";
+    ctx.fillText(it.ch, 0, 0);
+    ctx.restore();
+    if(it.y > c.height + 100) { fallers.splice(i,1); i--; }
+  }
+  updateParticles(delta);
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+// sequence
+async function sequence(){
+  document.getElementById('startPanel').style.display='none';
+  await showBreakingHeart();
+  await wait(800);
+  await showGiftAndText();
+  await showRosesAndKiss(15000);
+  await showInputChallenge();
+  await showFinalPromise();
+  await showFinalFalling();
+  document.getElementById('hint').style.display='block';
+}
+
+// show big heart then break
+async function showBreakingHeart(){
+  const overlayText = document.getElementById('overlayText');
+  overlayText.innerHTML = '<div style="font-size:160px">🫀</div>';
+  await wait(10000);
+  // break into particles
+  const cx = c.width/2, cy = c.height/2;
+  for(let i=0;i<700;i++) activeParticles.push({x:cx + (Math.random()-0.5)*240, y:cy + (Math.random()-0.5)*240, vx:(Math.random()-0.5)*8, vy:(Math.random()-1.5)*8, life:800 + Math.random()*600, color:'#ff6fa3'});
+  overlayText.innerHTML = '';
+  await wait(800);
+  // show name Samira
+  const nameDiv = document.createElement('div');
+  nameDiv.className = 'name-tag';
+  nameDiv.textContent = 'Samira';
+  document.getElementById('overlayText').appendChild(nameDiv);
+  await wait(3000);
+  document.getElementById('overlayText').innerHTML='';
+  await wait(600);
+}
+
+// gift & text
+async function showGiftAndText(){
+  const giftBtn = document.getElementById('giftBtn');
+  giftBtn.style.display = 'block';
+  giftBtn.style.transform = 'translate(-50%,-50%) scale(0)';
+  giftBtn.style.transition = 'transform 600ms cubic-bezier(.2,.9,.3,1)';
+  requestAnimationFrame(()=> giftBtn.style.transform = 'translate(-50%,-50%) scale(1)');
+  await wait(700);
+  await new Promise(resolve=>{
+    giftBtn.onclick = async function(){
+      giftBtn.style.display='none';
+      // show sequence of phrases for ~20s. Each phrase 1.5s then particle end.
+      const phrases = [];
+      for(let i=0;i<12;i++) phrases.push('i love you jaan forever 😻💋😭😭😭');
+      for(const p of phrases){
+        await showTimedPhrase(p,1500,'#ff6fa3');
+        await wait(150);
+      }
+      resolve();
+    };
+  });
+}
+
+// timed phrase with particle disappearance
+async function showTimedPhrase(text, ms, color){
+  const overlay = document.getElementById('overlayText');
+  overlay.innerHTML = `<div style="font-size:44px;color:${color};font-weight:800">${text}</div>`;
+  const el = overlay.firstElementChild;
+  // measure approx
+  await wait(Math.max(200, ms-300));
+  // particle burst approx around center
+  const rectX = c.width/2 - (el.offsetWidth/2);
+  const rectY = c.height/2 - 30;
+  // create particles based on text area approximation
+  for(let i=0;i<220;i++) activeParticles.push({x:rectX + Math.random()*el.offsetWidth, y:rectY + Math.random()*60, vx:(Math.random()-0.5)*6, vy:(Math.random()-1.5)*6, life:600 + Math.random()*600, color: color});
+  overlay.innerHTML = '';
+  await wait(300);
+}
+
+// roses and kiss effect
+async function showRosesAndKiss(ms){
+  // spawn recurring fallers for ms duration
+  const end = performance.now() + ms;
+  const iv = setInterval(()=>{
+    fallers.push(...spawnFalling('🌹',8,[0.6,1.4],[24,48]));
+    fallers.push(...spawnFalling('💋',6,[0.6,1.4],[28,56]));
+  }, 600);
+  await wait(ms);
+  clearInterval(iv);
+  await wait(600);
+}
+
+// input challenge
+async function showInputChallenge(){
+  const inputBox = document.getElementById('inputBox');
+  inputBox.style.display = 'block';
+  const typed = document.getElementById('typed');
+  typed.value=''; typed.focus();
+  await new Promise(resolve=>{
+    document.getElementById('submitBtn').onclick = ()=>{
+      const v = typed.value.trim().toLowerCase();
+      if(v === 'i love you' || v==='iloveyou' || v==='i love u'){
+        document.getElementById('muahEmoji').style.display='block';
+        for(let i=0;i<120;i++) activeParticles.push({x:c.width/2 + (Math.random()-0.5)*120, y:c.height*0.82 + (Math.random()-0.5)*60, vx:(Math.random()-0.5)*6, vy:(Math.random()-2.5)*6, life:800 + Math.random()*600, color:'#ff6fa3'});
+        setTimeout(()=>{ document.getElementById('muahEmoji').style.display='none'; resolve(); }, 1200);
+      } else {
+        document.getElementById('angryEmoji').style.display='block';
+        setTimeout(()=>{ document.getElementById('angryEmoji').style.display='none'; }, 2000);
+      }
+    };
+    typed.addEventListener('keydown', function handler(e){ if(e.key==='Enter'){ document.getElementById('submitBtn').click(); } });
+  });
+  inputBox.style.display='none';
+}
+
+// final promise text
+async function showFinalPromise(){
+  const overlay = document.getElementById('overlayText');
+  overlay.innerHTML = `<div style="font-size:30px;color:#111;font-weight:800;max-width:900px;padding:12px 18px;background:rgba(255,255,255,0.92);border-radius:10px">I will never leave you, not even until death. I love you. You will love me as much as I do. I am not expecting you to do it i am just telling you</div>`;
+  await wait(5000);
+  overlay.innerHTML = '';
+}
+
+// final falling i love you jaan 10s
+async function showFinalFalling(){
+  const iv = setInterval(()=>{
+    fallers.push(...spawnFalling('I love you jaan 😚',6,[0.6,1.4],[28,48]));
+  },350);
+  await wait(10000);
+  clearInterval(iv);
+}
+
+// start hook
+document.getElementById('startBtn').addEventListener('click', ()=> sequence());
+
+</script>
+</body>
+</html>
